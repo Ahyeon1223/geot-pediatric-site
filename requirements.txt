@@ -3,6 +3,7 @@ python-dotenv
 pandas
 fastapi
 uvicorn
+httpx
 streamlit
 pytest
 altair
