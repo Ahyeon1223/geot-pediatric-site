@@ -11,19 +11,25 @@
 서버가 꺼져 있으면 같은 계산 함수(src/api.py)를 직접 불러 씁니다.
 그래서 인증키도 서버도 없이 data/sample/ 의 서울 샘플만으로 실행됩니다.
 """
+import json
+import math
 import os
+from pathlib import Path
 from urllib.parse import urlencode
 
 import altair as alt
 import pandas as pd
+import pydeck as pdk
 import requests
 import streamlit as st
 from fastapi import HTTPException
 
 from src import api
+from src.indicators import FORMER_AREAS, sido_key
 
 API_URL = os.getenv("GEOT_API_URL", "http://127.0.0.1:8000").rstrip("/")
 MIN_CHILD_POP = api.MIN_CHILD_POP_DEFAULT
+BOUNDARY_PATH = Path(__file__).resolve().parent / "data" / "reference" / "sigungu_boundaries.geojson"
 
 st.set_page_config(page_title="곁 · 소아청소년과 개원 입지 찾기", page_icon="🏥", layout="wide")
 
@@ -155,6 +161,8 @@ h1, h2, h3, h4 { color: var(--ink); }
   padding:6px 14px; font-weight:700; font-size:14px; text-decoration:none; white-space:nowrap; }
 .g-table a.g-btn:hover { background:var(--mint2); }
 .g-chip { display:inline-block; border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; margin:3px 4px 3px 0; font-size:13px; color:#3E4F4C; }
+.g-table tr.pick td { background:#FDE9E2; color:#1E4D47; font-weight:700; }
+.g-table tr.pick td:first-child { box-shadow: inset 3px 0 0 #E76F51; }
 .g-foot { color:var(--muted); font-size:13px; margin-top:20px; }
 
 div[data-testid="stButton"] button { border:1px solid var(--teal); color:var(--teal); background:#fff; border-radius:8px; font-weight:700; }
@@ -217,6 +225,156 @@ def footer(meta: dict | None):
 
 def go_main():
     st.query_params.pop("code", None)
+    for key in [k for k in st.session_state if str(k).startswith("sido_map_")]:
+        del st.session_state[key]  # 지도에서 누른 시군구를 지워야 메인에 머무름
+
+
+
+# ---------------------------------------------------------------------------
+# 지도: 시군구 경계(data/reference/sigungu_boundaries.geojson) + 의원 좌표(XPos·YPos)
+# 경계선과 점은 이 컴퓨터에서 그리고, 배경 지도(CARTO)만 인터넷에서 받습니다.
+# 인터넷이 막혀도 경계선과 점은 보입니다. API 키는 필요 없습니다.
+# ---------------------------------------------------------------------------
+
+TEAL, INK, CORAL = [46, 156, 138], [30, 77, 71], [231, 111, 81]
+LOW, HIGH, EMPTY = [30, 110, 98], [205, 237, 228], [239, 228, 214]
+TOOLTIP_STYLE = {"backgroundColor": "#FFFDF9", "color": "#1E4D47", "border": "1px solid #EFE4D6",
+                 "borderRadius": "8px", "fontFamily": "Noto Sans KR, sans-serif", "fontSize": "13px"}
+
+
+@st.cache_data(show_spinner=False)
+def load_boundaries():
+    """(코드 → 경계, (시도 줄임, 시군구) → 경계). 파일이 없으면 빈 사전"""
+    if not BOUNDARY_PATH.exists():
+        return {}, {}
+    with open(BOUNDARY_PATH, encoding="utf-8") as stream:
+        features = json.load(stream)["features"]
+    by_code = {f["properties"]["code"]: f for f in features}
+    by_name = {(sido_key(f["properties"]["sido"]), f["properties"]["sigungu"]): f for f in features}
+    return by_code, by_name
+
+
+def region_rings(region: dict) -> list[list]:
+    """시군구 하나의 경계(바깥선 + 구멍) 목록. 2026년 새 구는 옛 지역 경계로 대신합니다."""
+    by_code, by_name = load_boundaries()
+    key = (sido_key(region["sido"]), region["sigungu"])
+    if region["code"] in by_code:
+        features = [by_code[region["code"]]]
+    elif key in FORMER_AREAS:
+        features = [by_code[c] for c in FORMER_AREAS[key] if c in by_code]
+    else:
+        features = [by_name[key]] if key in by_name else []
+    polygons = []
+    for f in features:
+        geometry = f["geometry"]
+        polygons += [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
+    return polygons
+
+
+def shade(rate: float | None, low: float, high: float) -> list[int]:
+    """1만 명당 의원 수가 낮을수록 진한 청록 (막대 차트와 같은 색)"""
+    if rate is None or pd.isna(rate):
+        return EMPTY + [230]
+    t = 0.5 if high == low else (rate - low) / (high - low)
+    return [round(a + (b - a) * t) for a, b in zip(LOW, HIGH)] + [230]
+
+
+def fit_view(points: list[list[float]], width: int, height: int, fallback=(37.5665, 126.978)) -> pdk.ViewState:
+    """점들이 지도 칸(width×height 픽셀)에 꽉 차게 보이는 위치·확대 단계"""
+    if not points:
+        return pdk.ViewState(latitude=fallback[0], longitude=fallback[1], zoom=10)
+    lons, lats = [p[0] for p in points], [p[1] for p in points]
+    merc = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+    dx = max(max(lons) - min(lons), 1e-4) / 360
+    dy = max(merc(max(lats)) - merc(min(lats)), 1e-4) / (2 * math.pi)
+    zoom = min(math.log2(width / 512 / dx), math.log2(height / 512 / dy)) - 0.25  # 가장자리 여백
+    center_lat = math.degrees(2 * math.atan(math.exp((merc(max(lats)) + merc(min(lats))) / 2)) - math.pi / 2)
+    return pdk.ViewState(latitude=center_lat, longitude=(max(lons) + min(lons)) / 2, zoom=min(zoom, 14))
+
+
+def deck(layers, view, tooltip_html: str) -> pdk.Deck:
+    return pdk.Deck(layers=layers, initial_view_state=view, map_style=pdk.map_styles.CARTO_LIGHT,
+                    tooltip={"html": tooltip_html, "style": TOOLTIP_STYLE})
+
+
+def sido_map(items: list[dict], sido: str):
+    """메인 화면: 시도 안 시군구를 1만 명당 의원 수로 색칠. 누르면 상세로 이동"""
+    rates = [r["clinics_per_10k"] for r in items
+             if r["clinics_per_10k"] is not None and (r["child_pop"] or 0) >= MIN_CHILD_POP]
+    low, high = (min(rates), max(rates)) if rates else (0, 1)
+    shapes, points = [], []
+    for r in items:
+        ranked = r["clinics_per_10k"] is not None and (r["child_pop"] or 0) >= MIN_CHILD_POP
+        label = fmt_rate(r["clinics_per_10k"]) if ranked else "순위 제외"
+        for polygon in region_rings(r):
+            shapes.append({"polygon": polygon, "code": r["code"], "name": r["sigungu"], "rate": label,
+                           "clinics": fmt_int(r["clinic_count"]), "pop": fmt_int(r["child_pop"]),
+                           "fill": shade(r["clinics_per_10k"] if ranked else None, low, high)})
+            points += polygon[0]
+    if not shapes:
+        st.info("이 시도의 경계 파일이 없어 지도를 그릴 수 없어요.")
+        return
+    layer = pdk.Layer("PolygonLayer", shapes, id="regions", get_polygon="polygon", get_fill_color="fill",
+                      get_line_color=[255, 253, 249], line_width_min_pixels=1.2, stroked=True, filled=True,
+                      pickable=True, auto_highlight=True, highlight_color=[231, 111, 81, 160])
+    event = st.pydeck_chart(
+        deck([layer], fit_view(points, 780, 440), "<b>{name}</b><br>1만 명당 <b>{rate}</b><br>의원 {clinics}곳 · 소아 {pop}명"),
+        height=440, on_select="rerun", selection_mode="single-object", key=f"sido_map_{sido}")
+    picked = (event.selection.objects or {}).get("regions") if event and event.selection else None
+    if picked:
+        st.query_params["code"] = picked[0]["code"]
+        st.rerun()
+
+
+def map_pick(key: str, layer_id: str, field: str):
+    """지도에서 누른 대상의 field 값 (아직 안 눌렀으면 None)"""
+    state = st.session_state.get(key)
+    try:
+        objects = state["selection"]["objects"].get(layer_id) or []
+    except (KeyError, TypeError, AttributeError):
+        return None
+    return objects[0].get(field) if objects else None
+
+
+def clinic_map(region: dict, clinics: pd.DataFrame, picked: str | None, key: str):
+    """상세 화면: 선택한 시군구 경계 + 맞닿은 시군구 + 의원 점(고른 의원은 산호색)"""
+    layers, points = [], []
+    neighbor_shapes = [{"polygon": p, "name": n["sigungu"], "rate": fmt_rate(n["clinics_per_10k"])}
+                       for n in region.get("neighbors") or [] for p in region_rings(n)]
+    if neighbor_shapes:
+        layers.append(pdk.Layer("PolygonLayer", neighbor_shapes, id="neighbors", get_polygon="polygon",
+                                get_fill_color=[255, 253, 249, 150], get_line_color=[159, 208, 197],
+                                line_width_min_pixels=1, stroked=True, filled=True))
+    own = [{"polygon": p} for p in region_rings(region)]
+    if own:
+        layers.append(pdk.Layer("PolygonLayer", own, id="region", get_polygon="polygon",
+                                get_fill_color=[191, 230, 220, 110], get_line_color=TEAL,
+                                line_width_min_pixels=2.5, stroked=True, filled=True))
+        points = [pt for shape_ in own for pt in shape_["polygon"][0]]
+
+    dots = clinics.dropna(subset=["latitude", "longitude"]) if {"latitude", "longitude"} <= set(clinics.columns) \
+        else pd.DataFrame()
+    if not dots.empty:
+        dots = dots.assign(
+            opened=dots["opened_date"].map(fmt_date),
+            doctors=dots["doctor_count"].map(fmt_int) if "doctor_count" in dots else "-",
+        )
+        # radius_units 문자열은 pydeck이 식으로 바꿔 버려서, 최소 픽셀 크기로 점 크기를 정합니다.
+        style = dict(get_position=["longitude", "latitude"], get_line_color=[255, 255, 255], get_radius=1,
+                     stroked=True, line_width_min_pixels=1.5, pickable=True, auto_highlight=True,
+                     highlight_color=CORAL + [255])
+        layers.append(pdk.Layer("ScatterplotLayer", dots[dots["clinic_name"] != picked], id="clinics",
+                                get_fill_color=TEAL + [235], radius_min_pixels=7, **style))
+        if picked in set(dots["clinic_name"]):
+            layers.append(pdk.Layer("ScatterplotLayer", dots[dots["clinic_name"] == picked], id="picked",
+                                    get_fill_color=CORAL + [255], radius_min_pixels=11, **style))
+        if not points:
+            points = dots[["longitude", "latitude"]].values.tolist()
+    if not layers:
+        st.info("경계 파일과 좌표가 없어 지도를 그릴 수 없어요.")
+        return
+    st.pydeck_chart(deck(layers, fit_view(points, 560, 420), "<b>{clinic_name}</b><br>개설 {opened} · 의사 {doctors}명"),
+                    height=420, on_select="rerun", selection_mode="single-object", key=key)
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +445,12 @@ def main_page(meta):
             html('<h3 style="margin:0 0 4px">지역별 지표 비교</h3>')
             st.caption("막대가 짧을수록(색이 진할수록) 소아과가 부족해요. 점선은 시도 평균.")
             indicator_chart(ranked, avg)
+
+        with st.container(border=True):
+            html(f'<h3 style="margin:0 0 4px">지도로 보기 <span style="font-size:14px;font-weight:400;color:#6B7A77">'
+                 f'색이 진할수록 소아과가 부족 · 시군구를 누르면 상세로 이동</span></h3>')
+            sido_map(all_items, sido)
+            html('<div class="g-note">데이터: 1만 명당 의원 수 · 시군구 경계(통계청 SGIS 공개본) · 회색 = 순위 제외 · 배경 지도 © CARTO, OpenStreetMap</div>')
 
 
 def ranking_table(rows: list[dict], sido: str):
@@ -363,26 +527,35 @@ def detail_page(code: str, meta):
     c4.markdown(kpi("cal", "최근 3년 개원", f"{fmt_int(d.get('recent_3yr_openings'))}곳"), unsafe_allow_html=True)
 
     clinics = pd.DataFrame(d.get("clinics") or [])
+    map_key, pick_key = f"clinic_map_{code}", f"clinic_pick_{code}"
+    clicked = map_pick(map_key, "clinics", "clinic_name")
+    if clicked and clicked != st.session_state.get(f"{map_key}_last"):
+        st.session_state[pick_key] = clicked  # 지도에서 누른 의원 → 목록 선택
+    st.session_state[f"{map_key}_last"] = clicked
+    picked = st.session_state.get(pick_key)
+    names = list(clinics["clinic_name"]) if not clinics.empty else []
+    if picked not in names:
+        picked = None
+
     map_col, list_col = st.columns([1.35, 1], gap="medium")
     with map_col, st.container(border=True):
-        html('<h3 style="margin:0 0 8px">기존 소아청소년과 위치</h3>')
-        if {"latitude", "longitude"} <= set(clinics.columns) and clinics[["latitude", "longitude"]].notna().any().all():
-            st.map(clinics.dropna(subset=["latitude", "longitude"]), latitude="latitude", longitude="longitude",
-                   color="#2E9C8A", size=40, height=420)
-        else:
-            st.info("좌표가 있는 의원이 없어요.")
-        html('<div class="g-note">데이터: XPos·YPos (좌표)</div>')
+        html('<h3 style="margin:0 0 8px">기존 소아청소년과 위치 <span style="font-size:14px;font-weight:400;color:#6B7A77">'
+             '점을 누르면 목록에서 찾아 줘요</span></h3>')
+        clinic_map(d, clinics, picked, map_key)
+        html('<div class="g-note">데이터: XPos·YPos (좌표) · 시군구 경계(통계청 SGIS 공개본) · 배경 지도 © CARTO, OpenStreetMap</div>')
     with list_col, st.container(border=True):
         html(f'<h3 style="margin:0 0 8px">의원 목록 <span style="font-size:14px;font-weight:400;color:#6B7A77">{len(clinics)}곳 · 개설일 최근 순</span></h3>')
         if clinics.empty:
             st.info("이 지역에는 이름에 '소아'가 들어간 의원이 없어요.")
         else:
+            st.selectbox("지도에서 볼 의원", names, index=None, key=pick_key, placeholder="의원을 고르면 지도에 산호색으로 표시돼요")
+            picked = st.session_state.get(pick_key)
             has_doctor = "doctor_count" in clinics
             rows = "".join(
-                f'<tr><td>{c["clinic_name"]}</td><td>{fmt_date(c["opened_date"])}</td>'
+                f'<tr class="{"pick" if c["clinic_name"] == picked else ""}"><td>{c["clinic_name"]}</td><td>{fmt_date(c["opened_date"])}</td>'
                 f'<td class="r">{fmt_int(c["doctor_count"]) if has_doctor else "-"}</td></tr>'
                 for _, c in clinics.iterrows())
-            html(f'<div style="max-height:420px;overflow-y:auto"><table class="g-table"><tr><th>의원명</th><th>개설일</th>'
+            html(f'<div style="max-height:350px;overflow-y:auto"><table class="g-table"><tr><th>의원명</th><th>개설일</th>'
                  f'<th class="r">의사 수</th></tr>{rows}</table></div>')
             if not has_doctor:
                 st.caption("이 데이터 파일에는 의사 수(drTotCnt) 열이 없어 '-'로 표시합니다.")

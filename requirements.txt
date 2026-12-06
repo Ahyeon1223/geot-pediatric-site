@@ -7,3 +7,4 @@ httpx
 streamlit
 pytest
 altair
+pydeck

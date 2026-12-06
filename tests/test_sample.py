@@ -22,3 +22,15 @@ def test_sample_matches_count_check(monkeypatch):
     # 의사 수(drTotCnt): 서대문구 의원 10곳의 의사 11명 → 11 / 24,934 × 10,000 = 4.41
     assert sum(c["doctor_count"] for c in detail["clinics"]) == detail["doctor_count"] == 11
     assert detail["doctors_per_10k"] == 4.41
+
+
+def test_boundaries_cover_sample_regions():
+    """화면 지도용 경계 파일에 서울 샘플 25개 구가 모두 있는지 (API 키 없이 지도가 그려지는지)"""
+    import json
+
+    import pandas as pd
+
+    regions = pd.read_csv(ROOT / "data" / "sample" / "regions.csv", dtype={"code": str}, encoding="utf-8-sig")
+    with open(ROOT / "data" / "reference" / "sigungu_boundaries.geojson", encoding="utf-8") as stream:
+        codes = {f["properties"]["code"] for f in json.load(stream)["features"]}
+    assert set(regions["code"]) <= codes
