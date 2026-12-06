@@ -153,15 +153,18 @@ h1, h2, h3, h4 { color: var(--ink); }
 .g-kpi .v { color:var(--ink); font-size:28px; font-weight:900; line-height:1.2; }
 .g-kpi .s { color:var(--muted); font-size:12px; }
 
-.g-table { width:100%; border-collapse:collapse; font-size:15px; }
-.g-table th { white-space:nowrap; background:var(--mint); color:var(--ink); font-weight:500; text-align:left; padding:10px 12px; }
+.g-wrap { width:100%; overflow-x:auto; }
+.g-table { width:100%; border-collapse:collapse; font-size:15px; margin:0; }
+.g-table th, .g-table td { border:none; }
+.g-table th { background:var(--mint); color:var(--ink); font-weight:500; text-align:left; padding:10px 8px; white-space:nowrap; font-size:14px; }
 .g-table th:first-child { border-radius:8px 0 0 8px; } .g-table th:last-child { border-radius:0 8px 8px 0; }
-.g-table td { white-space:nowrap; padding:10px 12px; border-bottom:1px solid var(--line); color:#2F3E3B; }
+.g-table td { white-space:nowrap; padding:9px 8px; border-bottom:1px solid var(--line); color:#2F3E3B; }
 .g-table td.r, .g-table th.r { text-align:right; }
 .g-table td.rank { color:var(--teal); font-weight:900; font-size:18px; }
 .g-table td.val { font-weight:700; color:var(--ink); }
+.g-table td.btn { width:1%; padding-right:0; }
 .g-table a.g-btn { display:inline-block; border:1px solid var(--teal); color:var(--teal); background:#fff; border-radius:8px;
-  padding:6px 14px; font-weight:700; font-size:14px; text-decoration:none; white-space:nowrap; }
+  padding:5px 11px; font-weight:700; font-size:13px; text-decoration:none; white-space:nowrap; }
 .g-table a.g-btn:hover { background:var(--mint2); }
 .g-chip { display:inline-block; border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; margin:3px 4px 3px 0; font-size:13px; color:#3E4F4C; }
 .g-table tr.pick td { background:#FDE9E2; color:#1E4D47; font-weight:700; }
@@ -456,7 +459,7 @@ def main_page(meta):
         c3.markdown(kpi("people", "시도 평균 (1만 명당)", fmt_rate(avg), "시도 전체 의원 ÷ 시도 전체 소아"),
                     unsafe_allow_html=True)
 
-        table_col, chart_col = st.columns([1.7, 1], gap="medium")
+        table_col, chart_col = st.columns([2, 1], gap="medium")
         with table_col, st.container(border=True):
             html('<h3 style="margin:0 0 8px"><span style="color:#2E9C8A;opacity:.75;font-weight:900;font-size:30px;margin-right:8px">02</span>'
                  '개원 후보지 순위 <span style="font-size:14px;font-weight:400;color:#6B7A77">1만 명당 의원 수가 낮은 순</span></h3>')
@@ -472,7 +475,7 @@ def main_page(meta):
                 else:
                     st.caption("이 시도에는 뺀 지역이 없어요.")
         with chart_col, st.container(border=True):
-            html('<h3 style="margin:0 0 4px">지역별 지표 비교</h3>')
+            html('<h3 style="margin:0 0 4px;font-size:20px;white-space:nowrap">지역별 지표 비교</h3>')
             st.caption("막대가 짧을수록(색이 진할수록) 소아과가 부족해요. 점선은 시도 평균.")
             indicator_chart(ranked, avg)
 
@@ -490,10 +493,10 @@ def ranking_table(rows: list[dict], sido: str):
     body = "".join(
         f'<tr><td class="rank">{i}</td><td>{r["sigungu"]}</td><td class="r">{fmt_int(r["child_pop"])}</td>'
         f'<td class="r">{fmt_int(r["clinic_count"])}</td><td class="r val">{fmt_rate(r["clinics_per_10k"])}</td>'
-        f'<td class="r"><a class="g-btn" target="_self" href="?{urlencode({"sido": sido, "code": r["code"]})}">상세 보기 →</a></td></tr>'
+        f'<td class="r btn"><a class="g-btn" target="_self" href="?{urlencode({"sido": sido, "code": r["code"]})}">상세 보기 →</a></td></tr>'
         for i, r in enumerate(rows, start=1))
-    html(f'''<table class="g-table"><tr><th>순위</th><th>시군구</th><th class="r">0~14세 인구</th>
-<th class="r">의원 수</th><th class="r">1만 명당</th><th></th></tr>{body}</table>''')
+    html(f'''<div class="g-wrap"><table class="g-table"><tr><th>순위</th><th>시군구</th><th class="r">소아 인구</th>
+<th class="r">의원 수</th><th class="r">1만 명당</th><th></th></tr>{body}</table></div>''')
 
 
 def indicator_chart(ranked: list[dict], avg: float | None):
