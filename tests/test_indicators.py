@@ -17,9 +17,9 @@ from fastapi.testclient import TestClient
 from src.api import app
 
 REGIONS_CSV = """code,sido,sigungu,child_pop,clinic_count,recent_3yr_openings,clinic_count_broad,doctor_count,population_month,hira_collected
-11110,서울특별시,종로구,8870,4,0,4,6,202610,20261122
-11140,서울특별시,중구,7428,4,0,5,4,202610,20261122
-47940,경상북도,울릉군,438,0,0,0,0,202610,20261122
+11110,서울특별시,종로구,8870,4,0,4,6,202610,20261119
+11140,서울특별시,중구,7428,4,0,5,4,202610,20261119
+47940,경상북도,울릉군,438,0,0,0,0,202610,20261119
 """
 
 CLINICS_CSV = """region_code,clinic_name,address,longitude,latitude,opened_date,doctor_count
@@ -84,7 +84,7 @@ def test_openings_by_year(client):
 def test_meta_shows_data_dates(client):
     m = client.get("/meta").json()
     assert m["population_month"] == "202610"
-    assert m["hira_collected"] == "20261122"
+    assert m["hira_collected"] == "20261119"
 
 
 def test_default_ranking_order_unchanged(client):

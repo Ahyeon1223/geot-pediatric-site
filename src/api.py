@@ -223,7 +223,7 @@ def meta():
     return {
         "data_file": path.name,
         "population_month": first_value(df, "population_month"),  # 예: 202610
-        "hira_collected": first_value(df, "hira_collected"),  # 예: 20261122
+        "hira_collected": first_value(df, "hira_collected"),  # 예: 20261119
         "refresh": "python src/collect.py → python src/clean.py 를 다시 실행하면 갱신됩니다.",
         "notes": {
             "clinics_per_10k": "기본 지표. 기관명에 '소아'가 들어간 소아청소년과 의원만 셉니다.",
