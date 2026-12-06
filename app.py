@@ -134,6 +134,9 @@ h1, h2, h3, h4 { color: var(--ink); }
 .g-hero h1 { font-size:30px; font-weight:900; margin:0 0 6px; padding:0; color:var(--ink); }
 .g-hero p { margin:0; color:#2F4F4A; font-size:15px; }
 .g-hero .num { color:var(--teal); font-weight:900; font-size:42px; margin-right:14px; }
+.g-banner { box-sizing:content-box; height:105px; padding:26px 40px 48px; background:#bfe6dc; }
+.g-banner svg.scene { position:absolute; left:0; top:0; width:100%; height:100%; }
+.g-banner .txt { position:relative; max-width:640px; }
 .g-hero svg.wave { position:absolute; left:0; right:0; bottom:0; width:100%; height:80px; }
 
 .g-card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 22px; margin-bottom:16px; }
@@ -185,14 +188,41 @@ WAVE = """<svg class="wave" viewBox="0 0 1200 80" preserveAspectRatio="none">
 <path d="M0 55 C 350 35, 750 75, 1200 45 L1200 80 L0 80Z" fill="#7FCBB8"/>
 <path d="M0 70 C 400 58, 800 82, 1200 66 L1200 80 L0 80Z" fill="#52B39E"/></svg>"""
 
-HOSPITAL = """<svg style="position:absolute;right:120px;top:22px" width="150" height="150" viewBox="0 0 150 150">
-<circle cx="250" cy="20" r="0"/><rect x="60" y="0" width="26" height="26" rx="5" fill="#E0574A"/>
-<path d="M73 5v16M65 13h16" stroke="#fff" stroke-width="5"/><rect x="71" y="26" width="4" height="14" fill="#C9B8A0"/>
-<rect x="18" y="40" width="110" height="7" rx="2" fill="#2E8C7C"/><rect x="24" y="47" width="98" height="90" fill="#fff"/>
-<g fill="#A9D3F0"><rect x="34" y="56" width="12" height="8"/><rect x="54" y="56" width="12" height="8"/><rect x="80" y="56" width="12" height="8"/><rect x="100" y="56" width="12" height="8"/>
-<rect x="34" y="74" width="12" height="8"/><rect x="54" y="74" width="12" height="8"/><rect x="80" y="74" width="12" height="8"/><rect x="100" y="74" width="12" height="8"/></g>
-<rect x="50" y="92" width="46" height="10" rx="2" fill="#FCE3DC"/><text x="73" y="100" font-size="7" text-anchor="middle" fill="#C0392B" font-family="Noto Sans KR">소아청소년과</text>
-<rect x="62" y="112" width="22" height="25" fill="#7FB8E0"/></svg>"""
+# 메인 안내 띠: 디자인 시안(Main.dc.html, 11/19 확정)의 움직이는 그림 — 해가 숨 쉬듯 커졌다 작아지고,
+# 구름 두 개가 좌우로 흐르고, 병원 간판(십자)이 살짝 떠오르고, 앞쪽 언덕 두 겹이 물결처럼 움직입니다.
+# 외부 파일 없이 SVG 안에 다 들어 있어서 인터넷·키 없이도 움직입니다.
+CLOUD = "M760 80 C769.33 65.33 780.67 62.67 794 72 C807.33 64 817.33 66.67 824 80 C834.67 82.67 837.33 88.67 832 98 L795.24 97.24 L752 98 C746.67 88.67 749.33 82.67 760 80 Z"
+BANNER = (
+    '<svg class="scene" viewBox="0 0 1200 160" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">'
+    '<circle cx="1150" cy="36" r="22" fill="#fff6e3"><animate attributeName="r" values="22;25;22" dur="4s" repeatCount="indefinite"/></circle>'
+    '<g><animateTransform attributeName="transform" type="translate" values="0 0;46 0;0 0" dur="14s" repeatCount="indefinite"/>'
+    f'<path fill="#ffffff" transform="translate(800,40) scale(0.6) translate(-800,-80)" d="{CLOUD}"/></g>'
+    '<g><animateTransform attributeName="transform" type="translate" values="0 0;-36 0;0 0" dur="11s" repeatCount="indefinite"/>'
+    f'<path fill="#ffffff" transform="translate(1095,62) scale(0.45) translate(-800,-80)" d="{CLOUD}"/></g>'
+    '<path fill="#a6dccf" transform="scale(1,0.5)" d="M0 250 C200 230 380 260 560 220 S780 120 940 140 S1120 110 1200 120 V320 H0Z"/>'
+    '<g transform="translate(985,124) scale(0.68)">'
+    '<rect x="58" y="-62" width="48" height="62" rx="4" fill="#eef7f4"/>'
+    '<rect x="66" y="-50" width="12" height="10" rx="2" fill="#bfe0f5"/><rect x="86" y="-50" width="12" height="10" rx="2" fill="#bfe0f5"/>'
+    '<rect x="66" y="-32" width="12" height="10" rx="2" fill="#bfe0f5"/><rect x="86" y="-32" width="12" height="10" rx="2" fill="#bfe0f5"/>'
+    '<rect x="-62" y="-104" width="124" height="104" rx="5" fill="#ffffff"/>'
+    '<rect x="-66" y="-110" width="132" height="10" rx="3" fill="#2a9d8f"/>'
+    '<rect x="-4" y="-132" width="8" height="24" fill="#d9cfbd"/>'
+    '<g><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="2.4s" repeatCount="indefinite"/>'
+    '<rect x="-16" y="-160" width="32" height="32" rx="7" fill="#e05a47"/>'
+    '<path d="M0 -153 v18 M-9 -144 h18" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/></g>'
+    + "".join(f'<rect x="{x}" y="{y}" width="16" height="13" rx="2" fill="#bfe0f5"/>' for y in (-94, -72) for x in (-50, -24, 8, 34))
+    + '<rect x="-30" y="-52" width="60" height="14" rx="3" fill="#fde3d4"/>'
+    '<text x="0" y="-41.5" text-anchor="middle" font-family="Noto Sans KR, sans-serif" font-weight="700" font-size="10" fill="#96402b">소아청소년과</text>'
+    '<path d="M-26 -32 h52 l-6 8 h-40 z" fill="#ef8a6f"/>'
+    '<rect x="-16" y="-24" width="32" height="24" rx="2" fill="#9fd3e8"/>'
+    '<path d="M0 -24 v24" stroke="#ffffff" stroke-width="2"/></g>'
+    '<g><animateTransform attributeName="transform" type="translate" values="0 0;-40 0;0 0" dur="7s" repeatCount="indefinite"/>'
+    '<path fill="#7fcab9" transform="scale(1,0.5)" d="M-120 262 C-40 254 -20 262 0 270 C140 250 280 285 440 265 S700 230 860 250 S1080 215 1200 228 S1300 240 1340 236 V320 H-120Z"/></g>'
+    '<g><animateTransform attributeName="transform" type="translate" values="0 0;40 0;0 0" dur="5.5s" repeatCount="indefinite"/>'
+    '<path fill="#4fb3a1" transform="scale(1,0.5)" d="M-120 296 C-60 290 -30 294 0 300 C160 284 320 312 500 292 S780 272 960 292 S1120 276 1200 284 S1300 292 1340 288 V320 H-120Z"/></g>'
+    '</svg>'
+)
+
 
 
 def html(text: str):
@@ -383,8 +413,8 @@ def clinic_map(region: dict, clinics: pd.DataFrame, picked: str | None, key: str
 
 
 def main_page(meta):
-    html(f"""<div class="g-hero">{HOSPITAL}<h1>아이 수에 비해 소아과가 부족한 곳을 찾아요</h1>
-<p>시군구별 소아(0~14세) 1만 명당 소아청소년과 의원 수를 비교해 개원 후보지를 좁혀 드려요.</p>{WAVE}</div>""")
+    html(f"""<div class="g-hero g-banner">{BANNER}<div class="txt"><h1>아이 수에 비해 소아과가 부족한 곳을 찾아요</h1>
+<p>시군구별 소아(0~14세) 1만 명당 소아청소년과 의원 수를 비교해 개원 후보지를 좁혀 드려요.</p></div></div>""")
 
     sido_list, err = fetch("/sido")
     if err:
