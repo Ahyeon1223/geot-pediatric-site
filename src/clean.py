@@ -262,7 +262,7 @@ def prepare_results(args):
     if not re.fullmatch(r"[0-9]{4}(?:0[1-9]|1[0-2])", args.month):
         raise ValueError("인구 기준월은 YYYYMM 형식으로 입력하세요. 예: 202610")
     if args.collected and not re.fullmatch(r"[0-9]{8}", args.collected):
-        raise ValueError("수집일은 YYYYMMDD 형식으로 입력하세요. 예: 20261122")
+        raise ValueError("수집일은 YYYYMMDD 형식으로 입력하세요. 예: 20261119")
     kosis_path = args.kosis
     if kosis_path is None:
         kosis_path = KOSIS_BASE.with_suffix(".csv")
