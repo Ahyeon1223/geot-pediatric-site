@@ -66,21 +66,54 @@ def call_directly(path: str, params: dict):
     raise ValueError(path)
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def fetch(path: str, **params):
-    """(결과, 오류 문구). 오류가 없으면 오류 문구는 None"""
+class LoadError(Exception):
+    """데이터를 못 받았을 때. 예외는 캐시에 저장되지 않아서, 파일을 고치면 바로 다시 읽습니다."""
+
+
+@st.cache_data(ttl=60, show_spinner="데이터를 불러오는 중이에요…")
+def load_json(path: str, **params):
+    """데이터 불러오기 (13주차: @st.cache_data). 같은 요청은 60초 동안 다시 읽지 않고 저장해 둔 결과를 씁니다."""
     if server_is_up():
         try:
             r = requests.get(f"{API_URL}{path}", params=params, timeout=5)
         except requests.RequestException as e:
-            return None, f"서버에 연결하지 못했습니다: {e}"
+            raise LoadError(f"서버에 연결하지 못했습니다: {e}")
         if r.ok:
-            return r.json(), None
-        return None, r.json().get("detail", f"서버 오류 {r.status_code}")
+            return r.json()
+        raise LoadError(r.json().get("detail", f"서버 오류 {r.status_code}"))
     try:
-        return call_directly(path, params), None
+        return call_directly(path, params)
     except HTTPException as e:
-        return None, e.detail
+        raise LoadError(e.detail)
+
+
+def fetch(path: str, **params):
+    """(결과, 오류 문구). 오류가 없으면 오류 문구는 None"""
+    try:
+        return load_json(path, **params), None
+    except LoadError as e:
+        return None, str(e)
+
+
+def stop_with_guide(err: str, where=st):
+    """빨간 오류 대신 무엇이 문제이고 무엇을 하면 되는지 안내하고 화면 그리기를 멈춥니다. (13주차 예외 처리)"""
+    if "데이터 파일이 없습니다" in err:
+        where.error("**데이터 파일을 찾지 못했어요.**  \n"
+                    "→ `data/sample/regions.csv` 가 있는지 확인하거나, `python src/clean.py` 를 먼저 실행해 "
+                    "`data/processed/regions.csv` 를 만들어 주세요.", icon="📂")
+    elif "필요한 열이 없습니다" in err:
+        columns = err.split(":", 1)[-1].strip()
+        where.error(f"**데이터 파일에 꼭 있어야 하는 열이 빠져 있어요:** {columns}  \n"
+                    f"→ 필요한 열: {', '.join(api.REQUIRED_COLUMNS)}. "
+                    "`python src/clean.py` 로 파일을 다시 만들거나 CSV 첫 줄의 열 이름을 확인해 주세요.", icon="🧾")
+    elif "해당하는 지역이 없습니다" in err or "찾을 수 없습니다" in err:
+        where.warning(f"**{err}**  \n→ 위에서 다른 시도를 고르거나 순위표의 `상세 보기 →` 로 다시 들어와 주세요.", icon="🔎")
+    elif "서버에 연결하지 못했습니다" in err:
+        where.warning("**서버(API)에 연결하지 못했어요.**  \n"
+                      "→ `uvicorn src.api:app` 을 다시 켜거나, 서버를 끄고 `streamlit run app.py` 만 실행해 주세요.", icon="🔌")
+    else:
+        where.warning(f"**데이터를 불러오지 못했어요:** {err}  \n→ 잠시 뒤 새로고침하고, 계속되면 터미널의 오류를 확인해 주세요.")
+    st.stop()
 
 
 def fmt_int(value) -> str:
@@ -256,6 +289,11 @@ def footer(meta: dict | None):
          f'<br>데이터 파일: {file_name} · {source}</div>')
 
 
+def clear_filters():
+    st.session_state["sido_pick"] = None
+    st.session_state["keyword"] = ""
+
+
 def go_main():
     st.query_params.pop("code", None)
     for key in [k for k in st.session_state if str(k).startswith("sido_map_")]:
@@ -421,19 +459,24 @@ def main_page(meta):
 
     sido_list, err = fetch("/sido")
     if err:
-        st.error(err)
-        return
+        stop_with_guide(err)
     sido_list = sido_list["items"]
 
     left, right = st.columns([1.05, 3], gap="medium")
     with left:
         with st.container(border=True):
             html('<h3 style="margin:0;font-size:20px;white-space:nowrap"><span style="color:#2E9C8A;opacity:.75;font-weight:900;font-size:28px;margin-right:6px">01</span>관심 지역 고르기</h3>')
-            chosen = st.query_params.get("sido", "서울특별시")
-            default = sido_list.index(chosen) if chosen in sido_list else 0
-            sido = st.selectbox("시도", sido_list, index=default)
-            st.query_params["sido"] = sido
+            if "sido_pick" not in st.session_state:  # 처음 열 때만 주소(?sido=)나 서울로 채움
+                chosen = st.query_params.get("sido", "서울특별시")
+                st.session_state["sido_pick"] = chosen if chosen in sido_list else sido_list[0]
+            sido = st.selectbox("시도", sido_list, key="sido_pick", placeholder="시도를 고르세요")
+            if sido:
+                st.query_params["sido"] = sido
+            else:
+                st.query_params.pop("sido", None)
+            keyword = st.text_input("시군구 이름 검색 (선택)", placeholder="예: 서대문", key="keyword").strip()
             top_n = st.slider("몇 위까지 볼까요", 5, 50, 10, step=5)
+            st.button("필터 모두 지우기", on_click=clear_filters)
             html('<div class="g-note">데이터: /sido, /regions</div>')
         html("""<div class="g-card"><h3>지표 설명</h3>
 <p><b>소아 1만 명당 소아청소년과 의원 수</b><br>= 의원 수 ÷ 0~14세 인구 × 10,000</p>
@@ -442,14 +485,26 @@ def main_page(meta):
 <p>소아 인구 {MIN_CHILD_POP:,}명 미만 지역은 순위에서 빼고 따로 표시해요.</p>
 <p>인구가 0이거나 매핑에 실패한 지역은 "데이터 없음"으로 표시해요.</p></div>""")
 
+    # 필터 아래, 숫자 카드·표·차트 위에서 먼저 확인 (13주차 예외 처리)
+    if not sido:
+        right.info("**시도가 선택되지 않았어요.**  \n→ 왼쪽 「01 관심 지역 고르기」에서 시도를 골라 주세요.", icon="👈")
+        st.stop()
     all_regions, err = fetch("/regions", sido=sido, min_child_pop=0, limit=300)
     if err:
-        right.error(err)
-        return
-    all_items = all_regions["items"]
+        stop_with_guide(err, right)
+    sido_items = all_regions["items"]
+    all_items = [r for r in sido_items if keyword in r["sigungu"]] if keyword else sido_items
     ranked = [r for r in all_items if (r["child_pop"] or 0) >= MIN_CHILD_POP and r["clinics_per_10k"] is not None]
     excluded = [r for r in all_items if r not in ranked]
-    avg = sido_average(all_items)
+    avg = sido_average(sido_items)
+    if not all_items:
+        right.warning(f"**{sido}에서 '{keyword}'(이)가 들어간 시군구가 없어요.**  \n"
+                      "→ 검색어를 지우거나 다른 시도를 골라 주세요.", icon="🔎")
+        st.stop()
+    if not ranked:
+        right.warning(f"**순위에 넣을 시군구가 없어요.** 조건에 맞는 {len(all_items)}곳이 모두 소아 인구 "
+                      f"{MIN_CHILD_POP:,}명 미만이거나 데이터가 없어요.  \n→ 검색어를 지우거나 다른 시도를 골라 주세요.", icon="🔎")
+        st.stop()
 
     with right:
         c1, c2, c3 = st.columns(3)
@@ -482,7 +537,7 @@ def main_page(meta):
         with st.container(border=True):
             html(f'<h3 style="margin:0 0 4px">지도로 보기 <span style="font-size:14px;font-weight:400;color:#6B7A77">'
                  f'색이 진할수록 소아과가 부족 · 시군구를 누르면 상세로 이동</span></h3>')
-            sido_map(all_items, sido)
+            sido_map(sido_items, sido)
             html('<div class="g-note">데이터: 1만 명당 의원 수 · 시군구 경계(통계청 SGIS 공개본) · 회색 = 순위 제외 · 배경 지도 © CARTO, OpenStreetMap</div>')
 
 
@@ -529,8 +584,7 @@ def detail_page(code: str, meta):
     st.button("‹ 후보지 순위로 돌아가기", on_click=go_main)
     d, err = fetch(f"/regions/{code}")
     if err:
-        st.error(err)
-        return
+        stop_with_guide(err)
 
     html(f"""<div class="g-hero" style="padding-bottom:64px"><span class="num" style="color:#2E9C8A;font-weight:900;font-size:42px;margin-right:14px;vertical-align:middle">03</span>
 <span style="display:inline-block;vertical-align:middle"><h1 style="margin:0">{d['sido']} {d['sigungu']}</h1>
@@ -637,8 +691,7 @@ html(CSS)
 meta, meta_err = fetch("/meta")
 header(meta)
 if meta_err:
-    st.error(meta_err)
-    st.stop()
+    stop_with_guide(meta_err)
 
 code = st.query_params.get("code")
 if code:
